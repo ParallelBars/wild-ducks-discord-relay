@@ -126,9 +126,16 @@ async function sendToDiscord(webhookUrl, body, attempt = 0) {
 
   if (response.status === 429 && attempt < maxRetries) {
     const retryAfter = response.headers.get("Retry-After");
-    const waitMs = retryAfter
-      ? parseFloat(retryAfter) * 1000
+    const parsed = retryAfter ? parseFloat(retryAfter) * 1000 : null;
+    // Cap wait at 30s — if Cloudflare says wait 22 hours, the IP is banned and retrying won't help
+    const waitMs = parsed && parsed <= 30000
+      ? parsed
       : Math.min(1000 * 2 ** attempt, 10000);
+
+    if (parsed && parsed > 30000) {
+      console.error(`Cloudflare IP ban detected (Retry-After: ${retryAfter}s). Giving up — not worth waiting.`);
+      throw new Error(`Discord Cloudflare ban: Retry-After ${retryAfter}s is too long`);
+    }
 
     console.warn(`Rate limited by Discord, retrying in ${waitMs}ms (attempt ${attempt + 1}/${maxRetries})`);
     await new Promise(r => setTimeout(r, waitMs));
